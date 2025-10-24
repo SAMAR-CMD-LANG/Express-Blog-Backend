@@ -102,8 +102,8 @@ app.post("/auth/login", async (req, res) => {
     res.cookie(process.env.COOKIE_NAME, token, {
       maxAge: 1000 * 60 * 60,
       httpOnly: true,
-      sameSite: "lax",
-      secure: false,
+      sameSite: "none",
+      secure: true,
     });
     res
       .status(200)
@@ -120,8 +120,8 @@ app.post("/auth/login", async (req, res) => {
 app.post("/auth/logout", (req, res) => {
   res.clearCookie(process.env.COOKIE_NAME, {
     httpOnly: true,
-    sameSite: "lax",
-    secure: false,
+    sameSite: "none",
+    secure: true,
     maxAge: 0,
   });
   res.status(200).json({ message: "logout successful" });
