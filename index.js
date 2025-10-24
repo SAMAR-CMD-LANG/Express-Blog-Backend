@@ -7,11 +7,22 @@ import dotenv from "dotenv";
 dotenv.config();
 import cookieParser from "cookie-parser";
 
+// Environment variable validation
+const requiredEnvVars = ['SUPABASE_URL', 'SUPABASE_KEY', 'JWT_SECRET'];
+const missingEnvVars = requiredEnvVars.filter(envVar => !process.env[envVar]);
+
+if (missingEnvVars.length > 0) {
+  console.error('Missing required environment variables:', missingEnvVars);
+  console.error('Please set these variables in your deployment platform (Render)');
+}
+
 const app = express();
 app.use(
   cors({
-    origin: process.env.FRONTEND_URL,
+    origin: process.env.FRONTEND_URL || "http://localhost:3000",
     credentials: true,
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "Cookie"],
   })
 );
 app.use(express.json());
@@ -21,18 +32,20 @@ app.use(cookieParser());
 async function authenticateToken(req, res, next) {
   const authHeader = req.headers["authorization"] || "";
   const headerToken = authHeader && authHeader.split(" ")[1];
-  const cookieToken = req.cookies && req.cookies["token"];
+  const cookieToken = req.cookies && req.cookies[process.env.COOKIE_NAME || "token"];
   const token = headerToken || cookieToken;
+  
   if (!token) {
-    return res.status(400).json({ message: "Invalid or no token found" });
+    return res.status(401).json({ message: "Access token required" });
   }
+  
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     req.user = decoded;
     next();
   } catch (err) {
-    console.error(err);
-    return res.status(400).json({ message: "Invalid token" });
+    console.error("Token verification error:", err);
+    return res.status(401).json({ message: "Invalid or expired token" });
   }
 }
 app.get("/",(req,res)=>{
@@ -99,11 +112,12 @@ app.post("/auth/login", async (req, res) => {
       process.env.JWT_SECRET,
       { expiresIn: "1h" }
     );
-    res.cookie(process.env.COOKIE_NAME, token, {
+    res.cookie(process.env.COOKIE_NAME || "token", token, {
       maxAge: 1000 * 60 * 60,
       httpOnly: true,
       sameSite: "none",
       secure: true,
+      domain: undefined, // Let browser handle domain
     });
     res
       .status(200)
@@ -118,7 +132,7 @@ app.post("/auth/login", async (req, res) => {
 });
 
 app.post("/auth/logout", (req, res) => {
-  res.clearCookie(process.env.COOKIE_NAME, {
+  res.clearCookie(process.env.COOKIE_NAME || "token", {
     httpOnly: true,
     sameSite: "none",
     secure: true,
@@ -128,9 +142,9 @@ app.post("/auth/logout", (req, res) => {
 });
 app.get("/auth/me", async (req, res) => {
   try {
-    const cookieToken = req.cookies && req.cookies[process.env.COOKIE_NAME];
+    const cookieToken = req.cookies && req.cookies[process.env.COOKIE_NAME || "token"];
     if (!cookieToken) {
-      return res.status(400).json({ user: null });
+      return res.status(401).json({ user: null });
     }
     const decoded = jwt.verify(cookieToken, process.env.JWT_SECRET);
     const { data: user, error } = await supabase
@@ -138,9 +152,15 @@ app.get("/auth/me", async (req, res) => {
       .select("*")
       .eq("id", decoded.id)
       .single();
+    
+    if (error || !user) {
+      return res.status(401).json({ user: null });
+    }
+    
     res.json({ user });
   } catch (err) {
-    res.json({ user: null });
+    console.error("Auth me error:", err);
+    res.status(401).json({ user: null });
   }
 });
 app.get("/posts", async (req, res) => {
